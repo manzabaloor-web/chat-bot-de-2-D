@@ -1,0 +1,1309 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  Cpu, 
+  Settings, 
+  Layers, 
+  HelpCircle, 
+  Moon, 
+  Sun, 
+  Send, 
+  RefreshCw, 
+  Sliders, 
+  CheckCircle, 
+  XCircle, 
+  Plus, 
+  Trash2, 
+  BookOpen, 
+  Award, 
+  Terminal, 
+  ArrowRight, 
+  Code,
+  Info
+} from 'lucide-react';
+
+// --- DATOS INICIALES POR DEFECTO (TEMÁTICA: COMPONENTES DE PC) ---
+
+const DEFAULT_RULES = [
+  { id: 'r1', keyword: '1', response: 'Has seleccionado: Ver Tarjetas Gráficas. Disponemos de: 1) NVIDIA RTX 4060 ($329) o 2) AMD RX 7600 ($269). Elige un número.' },
+  { id: 'r2', keyword: '2', response: 'Has seleccionado: Consultar Compatibilidad. Para procesadores Ryzen serie 5000 necesitas una placa madre Socket AM4 (B550 o X570).' },
+  { id: 'r3', keyword: '3', response: 'Has seleccionado: Salir. ¡Gracias por usar PC HardwareBot! Escribe "inicio" para reiniciar.' },
+  { id: 'r4', keyword: 'inicio', response: 'Hola, bienvenido al bot de Soporte Técnico de PC. Elige una opción: 1) Ver Tarjetas Gráficas, 2) Consultar Compatibilidad, 3) Salir.' }
+];
+
+const DEFAULT_INTENTS = [
+  {
+    id: 'i1',
+    name: 'COMPRAR_GPU',
+    examples: [
+      'quiero comprar una tarjeta de video',
+      'necesito una gpu para jugar a 1080p',
+      'recomiendame una tarjeta grafica',
+      'que grafica me sirve para jugar?'
+    ],
+    response: 'Para jugar a excelentes resoluciones, te recomiendo la **NVIDIA RTX 4060** si buscas trazado de rayos y DLSS, o la **AMD RX 7600** por su gran relación calidad/precio.'
+  },
+  {
+    id: 'i2',
+    name: 'COMPATIBILIDAD_CPU_PLACA',
+    examples: [
+      'esta placa es compatible con mi cpu?',
+      'que placa necesito para un ryzen 5 5600',
+      'mi procesador intel funciona en esta mother?',
+      'tengo duda de compatibilidad con placa madre'
+    ],
+    response: '¡Excelente pregunta! Recuerda que la compatibilidad depende del Socket: Los procesadores **AMD Ryzen 5000** usan socket AM4 (chipsets B550/X570), mientras que los **Intel Core de 13ª/14ª Gen** usan el socket LGA1700 (chipsets B760/Z790).'
+  },
+  {
+    id: 'i3',
+    name: 'MEJORAR_RAM',
+    examples: [
+      'cuanta memoria ram necesito para jugar',
+      'quiero ampliar mi memoria ram',
+      'es mejor 16gb o 32gb de ram',
+      'mi pc esta lenta, servirá ponerle mas ram?'
+    ],
+    response: 'Hoy en día, **16 GB de memoria RAM DDR4 o DDR5** es el estándar ideal para multitarea y juegos modernos. Si trabajas en edición de video o renderizado 3D, te aconsejamos dar el salto a **32 GB**.'
+  }
+];
+
+export default function App() {
+  // --- ESTADO GLOBAL ---
+  const [darkMode, setDarkMode] = useState(true);
+  const [activeTab, setActiveTab] = useState('aprender'); // 'aprender' | 'simulador' | 'laboratorio' | 'creador'
+  const [toast, setToast] = useState(null);
+
+  // --- ESTADOS DE APRENDIZAJE ---
+  const [quizScore, setQuizScore] = useState(null);
+  const [quizAnswers, setQuizAnswers] = useState({ q1: '', q2: '', q3: '' });
+
+  // --- ESTADOS DE CONFIGURACIÓN DEL SANDBOX (CONSTRUCTIVISTA) ---
+  const [rules, setRules] = useState(DEFAULT_RULES);
+  const [intents, setIntents] = useState(DEFAULT_INTENTS);
+  
+  // Variables de IA editables en tiempo real
+  const [aiTemperature, setAiTemperature] = useState(0.5); // 0 (conservador) a 1 (creativo)
+  const [confidenceThreshold, setConfidenceThreshold] = useState(0.4); // 0.1 a 0.9
+
+  // Para añadir nuevas reglas
+  const [newRuleKeyword, setNewRuleKeyword] = useState('');
+  const [newRuleResponse, setNewRuleResponse] = useState('');
+  
+  // Para añadir nuevas intenciones
+  const [newIntentName, setNewIntentName] = useState('');
+  const [newIntentExamples, setNewIntentExamples] = useState('');
+  const [newIntentResponse, setNewIntentResponse] = useState('');
+
+  // --- ESTADOS DE LOS CHATS (SIMULADOR Y SANDBOX) ---
+  const [ruleChatHistory, setRuleChatHistory] = useState([
+    { sender: 'bot', text: 'Bienvenido al bot de Soporte Técnico de PC. Elige una opción: 1) Ver Tarjetas Gráficas, 2) Consultar Compatibilidad, 3) Salir.', timestamp: '19:40' }
+  ]);
+  const [aiChatHistory, setAiChatHistory] = useState([
+    { sender: 'bot', text: '¡Hola! Soy RigMind AI, experto en hardware y montaje de ordenadores. Pregúntame libremente sobre componentes, compatibilidad, o qué necesitas comprar.', timestamp: '19:40' }
+  ]);
+  const [sandboxChatHistory, setSandboxChatHistory] = useState([
+    { sender: 'bot', text: '¡Bienvenido a tu entorno de pruebas! Puedes interactuar con el bot y ver abajo la consola analizando tu entrada.', timestamp: '19:40' }
+  ]);
+
+  const [ruleInput, setRuleInput] = useState('');
+  const [aiInput, setAiInput] = useState('');
+  const [sandboxInput, setSandboxInput] = useState('');
+
+  // Logs del laboratorio / Consola en tiempo real
+  const [consoleLogs, setConsoleLogs] = useState([
+    { type: 'info', text: 'Laboratorio de pruebas iniciado con variables por defecto.' }
+  ]);
+
+  // --- ESTADO DEL WIZARD / CREADOR ---
+  const [wizardStep, setWizardStep] = useState(1);
+  const [customBotConfig, setCustomBotConfig] = useState({
+    nombre: 'PC-ExpertBot',
+    proposito: 'Recomendar componentes de refrigeración líquida',
+    tecnologia: 'ia', // 'reglas' | 'ia'
+    reglas: [
+      { trigger: '1', reply: 'Ofrecemos sistemas All-in-One de 240mm y 360mm.' },
+      { trigger: '2', reply: 'La refrigeración líquida personalizada requiere mantenimiento anual.' }
+    ],
+    intents: [
+      { name: 'CALENTAMIENTO', examples: 'mi pc calienta mucho, que hago; procesador hirviendo', reply: 'Te recomendamos instalar un disipador de doble torre o un sistema AIO de 240mm.' }
+    ],
+    temp: 0.7
+  });
+
+  // Referencias para auto-scroll de chats
+  const ruleChatEndRef = useRef(null);
+  const aiChatEndRef = useRef(null);
+  const sandboxChatEndRef = useRef(null);
+
+  useEffect(() => {
+    ruleChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [ruleChatHistory]);
+
+  useEffect(() => {
+    aiChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [aiChatHistory]);
+
+  useEffect(() => {
+    sandboxChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [sandboxChatHistory]);
+
+  // Helper para mostrar Toasts
+  const showToast = (message) => {
+    setToast(message);
+    setTimeout(() => {
+      setToast(null);
+    }, 3000);
+  };
+
+  // --- LOGICA DE PROCESAMIENTO: CHATBOT DE REGLAS ---
+  const processRuleInput = (userInput, currentRulesList = rules) => {
+    const cleanedInput = userInput.trim().toLowerCase();
+    
+    // Buscar coincidencia exacta
+    const matchedRule = currentRulesList.find(
+      r => r.keyword.toLowerCase() === cleanedInput
+    );
+
+    if (matchedRule) {
+      return matchedRule.response;
+    } else {
+      return 'Lo siento, no entendí tu respuesta. Por favor, ingresa el número o comando exacto provisto: "1", "2", "3" o "inicio"';
+    }
+  };
+
+  // --- LOGICA DE PROCESAMIENTO: CHATBOT DE INTELIGENCIA ARTIFICIAL (SIMULADA CON COINCIDENCIA DE COSINOS/PALABRAS CLAVE) ---
+  const processAiInput = (userInput, currentIntentsList = intents, temp = aiTemperature, thresh = confidenceThreshold) => {
+    const cleanedInput = userInput.trim().toLowerCase();
+    let bestIntent = null;
+    let highestConfidence = 0;
+
+    // Simulación de procesamiento de lenguaje natural por similitud de palabras
+    currentIntentsList.forEach(intent => {
+      intent.examples.forEach(example => {
+        const exampleWords = example.toLowerCase().split(/\s+/);
+        const inputWords = cleanedInput.split(/\s+/);
+        
+        // Contar palabras coincidentes
+        let matches = 0;
+        inputWords.forEach(word => {
+          if (word.length > 2 && exampleWords.includes(word)) {
+            matches++;
+          }
+        });
+
+        // Calcular coeficiente simple de similitud Jaccard aproximado
+        const unionSize = new Set([...exampleWords, ...inputWords]).size;
+        const confidence = unionSize > 0 ? (matches / unionSize) * 2.5 : 0; // Escalar un poco
+        const finalConf = Math.min(confidence, 0.98);
+
+        if (finalConf > highestConfidence) {
+          highestConfidence = finalConf;
+          bestIntent = intent;
+        }
+      });
+    });
+
+    // Añadir un pequeño factor aleatorio basado en la "Temperatura" si la confianza es intermedia
+    if (temp > 0.1 && highestConfidence > 0.1) {
+      const fluctuation = (Math.random() - 0.5) * temp * 0.3;
+      highestConfidence = Math.max(0, Math.min(1, highestConfidence + fluctuation));
+    }
+
+    return {
+      intent: bestIntent ? bestIntent.name : 'UNKNOWN',
+      confidence: highestConfidence,
+      response: highestConfidence >= thresh && bestIntent 
+        ? injectCreativeFluctuation(bestIntent.response, temp)
+        : 'Disculpa, no he logrado inferir tu intención con suficiente claridad. ¿Podrías reformular la consulta sobre componentes de hardware de otra manera? (Intenta detallar si buscas GPUs, CPUs, o memoria RAM).'
+    };
+  };
+
+  // Simula el impacto de la "Temperatura" de IA variando el tono de la respuesta
+  const injectCreativeFluctuation = (baseResponse, temperature) => {
+    if (temperature < 0.3) {
+      return baseResponse + " [Respuesta técnica estructurada]";
+    } else if (temperature < 0.7) {
+      return baseResponse + " ¡Espero que esta recomendación sea de utilidad para tu ensamble!";
+    } else {
+      const creativeSpinoffs = [
+        " ¡Esto elevará el poder de procesamiento de tu PC al infinito! No olvides una buena pasta térmica.",
+        " ¡Tu Setup gamer se verá brutal con esta configuración! Recuerda revisar los Watts de tu fuente de poder.",
+        " ¡Una excelente elección para jugar al máximo rendimiento y hacer streams sin caídas de FPS!"
+      ];
+      const randomIndex = Math.floor(Math.random() * creativeSpinoffs.length);
+      return baseResponse + creativeSpinoffs[randomIndex];
+    }
+  };
+
+  // --- MANEJADORES DE CHAT ---
+
+  const handleRuleSubmit = (e) => {
+    e.preventDefault();
+    if (!ruleInput.trim()) return;
+
+    const userMsg = { sender: 'user', text: ruleInput, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+    const botReplyText = processRuleInput(ruleInput);
+    const botMsg = { sender: 'bot', text: botReplyText, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+
+    setRuleChatHistory(prev => [...prev, userMsg, botMsg]);
+    setRuleInput('');
+  };
+
+  const handleAiSubmit = (e) => {
+    e.preventDefault();
+    if (!aiInput.trim()) return;
+
+    const userMsg = { sender: 'user', text: aiInput, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+    const aiResult = processAiInput(aiInput);
+    const botMsg = { 
+      sender: 'bot', 
+      text: aiResult.response, 
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      metadata: { intent: aiResult.intent, confidence: Math.round(aiResult.confidence * 100) }
+    };
+
+    setAiChatHistory(prev => [...prev, userMsg, botMsg]);
+    setAiInput('');
+  };
+
+  const handleSandboxSubmit = (e) => {
+    e.preventDefault();
+    if (!sandboxInput.trim()) return;
+
+    const userMsg = { sender: 'user', text: sandboxInput, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+    
+    // Procesar con la lógica actual de variables modificadas
+    const ruleReply = processRuleInput(sandboxInput, rules);
+    const aiResult = processAiInput(sandboxInput, intents, aiTemperature, confidenceThreshold);
+
+    // Guardar logs de procesamiento en la consola
+    const newLogs = [
+      { type: 'input', text: `Entrada del usuario: "${sandboxInput}"` },
+      { type: 'rules', text: `[LÓGICA DE REGLAS] Palabra clave coincidente: ${rules.find(r => r.keyword.toLowerCase() === sandboxInput.trim().toLowerCase()) ? 'SÍ' : 'NO'}. Respuesta enviada: "${ruleReply.substring(0, 50)}..."` },
+      { type: 'ai', text: `[LÓGICA DE IA] Intención detectada: ${aiResult.intent} (Confianza: ${(aiResult.confidence * 100).toFixed(1)}%). Umbral Requerido: ${(confidenceThreshold * 100).toFixed(1)}%` }
+    ];
+
+    setConsoleLogs(prev => [...prev, ...newLogs]);
+
+    const botMsg = { 
+      sender: 'bot', 
+      text: `🤖 [Simulador Dual Sandbox]
+      
+      👉 Modo Reglas respondió: "${ruleReply}"
+      
+      👉 Modo IA respondió (Intención: ${aiResult.intent}, Confianza: ${Math.round(aiResult.confidence * 100)}%):
+      "${aiResult.response}"`, 
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) 
+    };
+
+    setSandboxChatHistory(prev => [...prev, userMsg, botMsg]);
+    setSandboxInput('');
+  };
+
+  // --- CRUD DE REGLAS ---
+  const handleAddRule = (e) => {
+    e.preventDefault();
+    if (!newRuleKeyword.trim() || !newRuleResponse.trim()) {
+      showToast('Por favor completa ambos campos de la regla.');
+      return;
+    }
+    const newRule = {
+      id: 'custom_r_' + Date.now(),
+      keyword: newRuleKeyword.trim(),
+      response: newRuleResponse.trim()
+    };
+    setRules(prev => [...prev, newRule]);
+    setConsoleLogs(prev => [...prev, { type: 'success', text: `Nueva regla añadida para clave "${newRule.keyword}"` }]);
+    setNewRuleKeyword('');
+    setNewRuleResponse('');
+    showToast('¡Regla guardada con éxito!');
+  };
+
+  const handleDeleteRule = (id) => {
+    setRules(prev => prev.filter(r => r.id !== id));
+    setConsoleLogs(prev => [...prev, { type: 'warning', text: `Regla eliminada.` }]);
+    showToast('Regla eliminada.');
+  };
+
+  // --- CRUD DE INTENCIONES ---
+  const handleAddIntent = (e) => {
+    e.preventDefault();
+    if (!newIntentName.trim() || !newIntentExamples.trim() || !newIntentResponse.trim()) {
+      showToast('Por favor completa todos los campos de la intención.');
+      return;
+    }
+    const parsedExamples = newIntentExamples.split(',').map(ex => ex.trim().toLowerCase()).filter(ex => ex.length > 0);
+    const newIntent = {
+      id: 'custom_i_' + Date.now(),
+      name: newIntentName.trim().toUpperCase().replace(/\s+/g, '_'),
+      examples: parsedExamples,
+      response: newIntentResponse.trim()
+    };
+    setIntents(prev => [...prev, newIntent]);
+    setConsoleLogs(prev => [...prev, { type: 'success', text: `Nueva intención de IA entrenada: [${newIntent.name}] con ${parsedExamples.length} ejemplos.` }]);
+    setNewIntentName('');
+    setNewIntentExamples('');
+    setNewIntentResponse('');
+    showToast('¡Nueva intención entrenada!');
+  };
+
+  const handleDeleteIntent = (id) => {
+    setIntents(prev => prev.filter(i => i.id !== id));
+    setConsoleLogs(prev => [...prev, { type: 'warning', text: `Intención de IA eliminada.` }]);
+    showToast('Intención eliminada.');
+  };
+
+  // --- COMPROBAR QUIZ ---
+  const handleCheckQuiz = () => {
+    let score = 0;
+    if (quizAnswers.q1 === 'reglas') score++;
+    if (quizAnswers.q2 === 'entidades') score++;
+    if (quizAnswers.q3 === 'temperatura') score++;
+    setQuizScore(score);
+    showToast(score === 3 ? '¡Perfecto! Has comprendido la teoría constructivista' : 'Intenta de nuevo algunas respuestas.');
+  };
+
+  return (
+    <div className={`min-h-screen font-sans transition-colors duration-300 ${darkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'}`}>
+      
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-4 right-4 z-50 flex items-center bg-indigo-600 text-white px-4 py-3 rounded-xl shadow-2xl animate-bounce">
+          <Info className="w-5 h-5 mr-2" />
+          <span className="text-sm font-semibold">{toast}</span>
+        </div>
+      )}
+
+      {/* --- HEADER SaaS STYLE --- */}
+      <header className={`border-b sticky top-0 z-40 backdrop-blur-md ${darkMode ? 'bg-slate-950/80 border-slate-800' : 'bg-white/80 border-slate-200'}`}>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+          <div className="flex items-center space-x-3">
+            <div className="bg-gradient-to-tr from-indigo-500 to-violet-600 p-2.5 rounded-xl shadow-lg shadow-indigo-500/20">
+              <Cpu className="w-6 h-6 text-white animate-pulse" />
+            </div>
+            <div>
+              <span className="font-extrabold text-xl tracking-tight bg-gradient-to-r from-indigo-400 to-violet-500 bg-clip-text text-transparent">
+                ChatBot Lab
+              </span>
+              <span className="text-xs block opacity-60 font-medium">Arquitectura de Chatbots - PC Hardware</span>
+            </div>
+          </div>
+
+          {/* Selector de Pestañas Principal */}
+          <nav className="hidden md:flex space-x-1 bg-slate-800/40 p-1.5 rounded-xl border border-slate-700/50">
+            <button 
+              onClick={() => setActiveTab('aprender')}
+              className={`flex items-center px-4 py-2 rounded-lg text-sm font-semibold transition-all ${activeTab === 'aprender' ? 'bg-indigo-600 text-white shadow-md' : 'hover:opacity-80'}`}
+            >
+              <BookOpen className="w-4 h-4 mr-1.5" />
+              1. Aprender
+            </button>
+            <button 
+              onClick={() => setActiveTab('simulador')}
+              className={`flex items-center px-4 py-2 rounded-lg text-sm font-semibold transition-all ${activeTab === 'simulador' ? 'bg-indigo-600 text-white shadow-md' : 'hover:opacity-80'}`}
+            >
+              <Layers className="w-4 h-4 mr-1.5" />
+              2. Simulador Dual
+            </button>
+            <button 
+              onClick={() => setActiveTab('laboratorio')}
+              className={`flex items-center px-4 py-2 rounded-lg text-sm font-semibold transition-all ${activeTab === 'laboratorio' ? 'bg-indigo-600 text-white shadow-md' : 'hover:opacity-80'}`}
+            >
+              <Sliders className="w-4 h-4 mr-1.5" />
+              3. Laboratorio Sandbox
+            </button>
+            <button 
+              onClick={() => setActiveTab('creador')}
+              className={`flex items-center px-4 py-2 rounded-lg text-sm font-semibold transition-all ${activeTab === 'creador' ? 'bg-indigo-600 text-white shadow-md' : 'hover:opacity-80'}`}
+            >
+              <Code className="w-4 h-4 mr-1.5" />
+              4. Creador Guiado
+            </button>
+          </nav>
+
+          <div className="flex items-center space-x-3">
+            {/* Botón de Modo Claro/Oscuro */}
+            <button 
+              onClick={() => setDarkMode(!darkMode)}
+              className={`p-2.5 rounded-xl border transition-all ${darkMode ? 'bg-slate-900 border-slate-800 hover:bg-slate-800 text-amber-400' : 'bg-slate-100 border-slate-200 hover:bg-slate-200 text-indigo-900'}`}
+              aria-label="Toggle Theme"
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Navegación móvil */}
+        <div className="flex md:hidden bg-slate-900 border-t border-slate-800 overflow-x-auto whitespace-nowrap p-2">
+          <button 
+            onClick={() => setActiveTab('aprender')}
+            className={`px-4 py-2 text-xs font-semibold rounded-lg mr-2 ${activeTab === 'aprender' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}
+          >
+            Aprender
+          </button>
+          <button 
+            onClick={() => setActiveTab('simulador')}
+            className={`px-4 py-2 text-xs font-semibold rounded-lg mr-2 ${activeTab === 'simulador' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}
+          >
+            Simulador Dual
+          </button>
+          <button 
+            onClick={() => setActiveTab('laboratorio')}
+            className={`px-4 py-2 text-xs font-semibold rounded-lg mr-2 ${activeTab === 'laboratorio' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}
+          >
+            Laboratorio Sandbox
+          </button>
+          <button 
+            onClick={() => setActiveTab('creador')}
+            className={`px-4 py-2 text-xs font-semibold rounded-lg ${activeTab === 'creador' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}
+          >
+            Creador
+          </button>
+        </div>
+      </header>
+
+      {/* --- MAIN CONTENT CONTAINER --- */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+        {/* ========================================================= */}
+        {/* TAB 1: APRENDER (MARCO TEÓRICO Y COMPARADOR INTERACTIVO) */}
+        {/* ========================================================= */}
+        {activeTab === 'aprender' && (
+          <div className="space-y-8 animate-fadeIn">
+            {/* Banner Introductorio Constructivista */}
+            <div className="bg-gradient-to-r from-indigo-900/40 via-violet-900/20 to-slate-900 rounded-3xl p-6 sm:p-10 border border-indigo-500/20 relative overflow-hidden">
+              <div className="absolute top-0 right-0 -mt-8 -mr-8 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none"></div>
+              <div className="max-w-3xl relative z-10">
+                <span className="bg-indigo-500/20 text-indigo-300 px-3.5 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider">
+                  Enfoque Pedagógico Constructivista
+                </span>
+                <h1 className="text-3xl sm:text-4xl font-extrabold mt-4 mb-2 tracking-tight text-white">
+                  ¿Cómo funciona realmente un Chatbot?
+                </h1>
+                <p className="text-slate-300 text-md sm:text-lg leading-relaxed">
+                  No te limites a leer. Aquí interactúas con modelos de conversación reales para componentes de hardware. 
+                  Plantea hipótesis, edita las estructuras cognitivas de los bots y observa los resultados.
+                </p>
+                <div className="mt-6 flex flex-wrap gap-4">
+                  <button 
+                    onClick={() => setActiveTab('simulador')}
+                    className="bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-3 rounded-xl font-bold flex items-center shadow-lg shadow-indigo-600/30 transition-all"
+                  >
+                    Probar el Simulador Dual
+                    <ArrowRight className="w-4 h-4 ml-2" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Dos grandes ecosistemas */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Tipo 1 CARD */}
+              <div className={`p-6 rounded-2xl border transition-all ${darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200 shadow-md'}`}>
+                <div className="flex items-center space-x-3 mb-4">
+                  <div className="bg-amber-500/20 text-amber-500 p-2.5 rounded-xl">
+                    <Sliders className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <span className="text-xs uppercase font-extrabold text-amber-500">TIPO 1</span>
+                    <h3 className="text-lg font-bold">Por Reglas (Programación Rígida)</h3>
+                  </div>
+                </div>
+                <p className="text-sm opacity-80 mb-4 leading-relaxed">
+                  Funciona de manera predecible y lógica estricta del tipo <strong>"Si - Entonces" (If-Then)</strong>. No tiene autonomía ni puede entender más allá de palabras exactas ingresadas.
+                </p>
+                <ul className="space-y-2 text-xs opacity-90">
+                  <li className="flex items-center text-emerald-500">
+                    <CheckCircle className="w-4 h-4 mr-2" /> 100% predecible en flujos estructurados
+                  </li>
+                  <li className="flex items-center text-red-500">
+                    <XCircle className="w-4 h-4 mr-2" /> Falla inmediatamente si el usuario usa lenguaje libre
+                  </li>
+                  <li className="flex items-center text-red-500">
+                    <XCircle className="w-4 h-4 mr-2" /> Mantenimiento manual muy pesado (código estático)
+                  </li>
+                </ul>
+              </div>
+
+              {/* Tipo 2 CARD */}
+              <div className={`p-6 rounded-2xl border transition-all ${darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200 shadow-md'}`}>
+                <div className="flex items-center space-x-3 mb-4">
+                  <div className="bg-emerald-500/20 text-emerald-500 p-2.5 rounded-xl">
+                    <Cpu className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <span className="text-xs uppercase font-extrabold text-emerald-500">TIPO 2</span>
+                    <h3 className="text-lg font-bold">Impulsado por IA (PLN)</h3>
+                  </div>
+                </div>
+                <p className="text-sm opacity-80 mb-4 leading-relaxed">
+                  Utiliza Procesamiento de Lenguaje Natural (PLN) para deducir la <strong>Intención</strong> del usuario, extrayendo datos semánticos claves llamados <strong>Entidades</strong> (ej. marcas, presupuestos, modelos de hardware).
+                </p>
+                <ul className="space-y-2 text-xs opacity-90">
+                  <li className="flex items-center text-emerald-500">
+                    <CheckCircle className="w-4 h-4 mr-2" /> Comprende frases distintas con el mismo significado
+                  </li>
+                  <li className="flex items-center text-emerald-500">
+                    <CheckCircle className="w-4 h-4 mr-2" /> Permite conversaciones fluidas y de contexto libre
+                  </li>
+                  <li className="flex items-center text-red-500">
+                    <XCircle className="w-4 h-4 mr-2" /> Requiere datos de entrenamiento y puede generar respuestas incorrectas si el prompt no está bien acotado
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            {/* Matriz Comparativa Interactiva */}
+            <div className={`rounded-2xl border overflow-hidden ${darkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-slate-200 shadow-md'}`}>
+              <div className="p-6 border-b border-slate-800 bg-slate-900/60">
+                <h3 className="text-lg font-bold">Matriz de Comparación Técnica Dinámica</h3>
+                <p className="text-xs opacity-60">Pasa el mouse o interactúa con los criterios para visualizar el análisis del motor pedagógico.</p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className={`border-b text-xs font-bold tracking-wider ${darkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-slate-100'}`}>
+                      <th className="p-4 w-1/4">Criterio Técnico</th>
+                      <th className="p-4 w-3/8 text-amber-500">Chatbot por Reglas (HardwareBot)</th>
+                      <th className="p-4 w-3/8 text-emerald-500">Chatbot Impulsado por IA (RigMind)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="text-xs divide-y divide-slate-800">
+                    <tr className="hover:bg-indigo-500/5 transition-colors">
+                      <td className="p-4 font-bold">Procesamiento de Lenguaje</td>
+                      <td className="p-4">Operación extremadamente limitada. Depende exclusivamente de la coincidencia exacta de la palabra clave configurada.</td>
+                      <td className="p-4">Avanzado. Utiliza modelos vectoriales y procesamiento de PLN para inferir intenciones y semántica subyacente.</td>
+                    </tr>
+                    <tr className="hover:bg-indigo-500/5 transition-colors">
+                      <td className="p-4 font-bold">Gestión de Contexto</td>
+                      <td className="p-4">Flujo estrictamente lineal. Si la consulta se sale del guion predefinido, el bot olvida los mensajes anteriores de inmediato.</td>
+                      <td className="p-4">Conversaciones contextuales. Mantiene hilos de conversación complejos y asocia entidades extraídas en el diálogo.</td>
+                    </tr>
+                    <tr className="hover:bg-indigo-500/5 transition-colors">
+                      <td className="p-4 font-bold">Mecanismo de Aprendizaje</td>
+                      <td className="p-4">Nulo. Sus respuestas permanecen estáticas a menos que un programador edite el código fuente o sus variables de forma manual.</td>
+                      <td className="p-4">Aprendizaje conceptual continuo. Mejora de forma constante ingiriendo datos sintéticos e interacciones reales de usuarios.</td>
+                    </tr>
+                    <tr className="hover:bg-indigo-500/5 transition-colors">
+                      <td className="p-4 font-bold">Escenarios Óptimos (PC)</td>
+                      <td className="p-4">Flujos de venta cerrados, FAQs donde el usuario responde pulsando números o botones fijos, cotizador simple de opciones fijas.</td>
+                      <td className="p-4">Asesor de compras de PC de escritorio, solución de problemas complejos y pantallas de diagnóstico con lenguaje natural.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Quiz Rápido Constructivista */}
+            <div className={`p-6 rounded-2xl border ${darkMode ? 'bg-indigo-950/20 border-indigo-500/20' : 'bg-indigo-50 border-indigo-100'}`}>
+              <div className="flex items-center space-x-2 mb-4">
+                <Award className="w-5 h-5 text-indigo-400" />
+                <h3 className="text-md font-bold">Desafío Rápido: Comprobación de Conceptos</h3>
+              </div>
+              <div className="space-y-4">
+                <div>
+                  <p className="text-xs font-semibold mb-2">1. Si necesitas que tu bot responda consultas de usuarios que escriben con faltas de ortografía o sinónimos sobre RAM, ¿qué tipo de bot elegirías?</p>
+                  <div className="flex gap-4">
+                    <label className="flex items-center space-x-2 text-xs">
+                      <input 
+                        type="radio" 
+                        name="q1" 
+                        value="reglas" 
+                        checked={quizAnswers.q1 === 'reglas'}
+                        onChange={(e) => setQuizAnswers({...quizAnswers, q1: 'reglas'})}
+                        className="text-indigo-600 focus:ring-indigo-500" 
+                      />
+                      <span>Bot por Reglas</span>
+                    </label>
+                    <label className="flex items-center space-x-2 text-xs">
+                      <input 
+                        type="radio" 
+                        name="q1" 
+                        value="ia" 
+                        checked={quizAnswers.q1 === 'ia'}
+                        onChange={(e) => setQuizAnswers({...quizAnswers, q1: 'ia'})}
+                        className="text-indigo-600 focus:ring-indigo-500" 
+                      />
+                      <span>Bot impulsado por IA</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <p className="text-xs font-semibold mb-2">2. ¿Cómo se llaman los datos específicos clave extraídos por un bot de IA (como "NVIDIA", "RTX 4060", "SSD") de una frase del usuario?</p>
+                  <div className="flex gap-4">
+                    <label className="flex items-center space-x-2 text-xs">
+                      <input 
+                        type="radio" 
+                        name="q2" 
+                        value="intenciones" 
+                        checked={quizAnswers.q2 === 'intenciones'}
+                        onChange={(e) => setQuizAnswers({...quizAnswers, q2: 'intenciones'})}
+                        className="text-indigo-600 focus:ring-indigo-500" 
+                      />
+                      <span>Intenciones</span>
+                    </label>
+                    <label className="flex items-center space-x-2 text-xs">
+                      <input 
+                        type="radio" 
+                        name="q2" 
+                        value="entidades" 
+                        checked={quizAnswers.q2 === 'entidades'}
+                        onChange={(e) => setQuizAnswers({...quizAnswers, q2: 'entidades'})}
+                        className="text-indigo-600 focus:ring-indigo-500" 
+                      />
+                      <span>Entidades</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <p className="text-xs font-semibold mb-2">3. ¿Qué variable de configuración de IA controla qué tan "creativo", "divertido" o "técnico y rígido" será el comportamiento de respuesta?</p>
+                  <div className="flex gap-4">
+                    <label className="flex items-center space-x-2 text-xs">
+                      <input 
+                        type="radio" 
+                        name="q3" 
+                        value="confianza" 
+                        checked={quizAnswers.q3 === 'confianza'}
+                        onChange={(e) => setQuizAnswers({...quizAnswers, q3: 'confianza'})}
+                        className="text-indigo-600 focus:ring-indigo-500" 
+                      />
+                      <span>Umbral de Confianza</span>
+                    </label>
+                    <label className="flex items-center space-x-2 text-xs">
+                      <input 
+                        type="radio" 
+                        name="q3" 
+                        value="temperatura" 
+                        checked={quizAnswers.q3 === 'temperatura'}
+                        onChange={(e) => setQuizAnswers({...quizAnswers, q3: 'temperatura'})}
+                        className="text-indigo-600 focus:ring-indigo-500" 
+                      />
+                      <span>Temperatura del Modelo</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="pt-2 flex items-center justify-between">
+                  <button 
+                    onClick={handleCheckQuiz}
+                    className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-4 py-2 rounded-lg font-bold"
+                  >
+                    Verificar Respuestas
+                  </button>
+
+                  {quizScore !== null && (
+                    <span className={`text-xs font-bold px-3 py-1 rounded-full ${quizScore === 3 ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}`}>
+                      {quizScore === 3 ? '🎉 ¡3/3 Respuestas Correctas!' : `Puntuación: ${quizScore}/3. Intenta de nuevo.`}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================= */}
+        {/* TAB 2: SIMULADOR DUAL SIDE-BY-SIDE (COMPROMISO DE PC)     */}
+        {/* ========================================================= */}
+        {activeTab === 'simulador' && (
+          <div className="space-y-6 animate-fadeIn">
+            {/* Cabecera instructiva del simulador */}
+            <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl flex flex-col sm:flex-row items-center justify-between">
+              <div className="mb-4 sm:mb-0">
+                <h2 className="text-xl font-bold text-white flex items-center">
+                  <Layers className="w-5 h-5 mr-2 text-indigo-400" />
+                  Simulación de Interacción Dual: Componentes de PC
+                </h2>
+                <p className="text-xs text-slate-400 mt-1">
+                  Prueba cómo reacciona cada tecnología ante la consulta: <strong>"Quiero comprar una tarjeta de video"</strong> o ingresando números.
+                </p>
+              </div>
+              <button 
+                onClick={() => {
+                  setRuleChatHistory([{ sender: 'bot', text: 'Bienvenido al bot de Soporte Técnico de PC. Elige una opción: 1) Ver Tarjetas Gráficas, 2) Consultar Compatibilidad, 3) Salir.', timestamp: '19:40' }]);
+                  setAiChatHistory([{ sender: 'bot', text: '¡Hola! Soy RigMind AI, experto en hardware y montaje de ordenadores. Pregúntame libremente sobre componentes, compatibilidad, o qué necesitas comprar.', timestamp: '19:40' }]);
+                  showToast('Chats reiniciados');
+                }}
+                className="flex items-center text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3.5 py-2 rounded-xl border border-slate-700 font-semibold"
+              >
+                <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                Reiniciar Ambos Chats
+              </button>
+            </div>
+
+            {/* Dos simuladores lado a lado */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+              {/* CHATBOT DE REGLAS (Pizzabot-style pero de Hardware) */}
+              <div className={`rounded-2xl border flex flex-col h-[500px] ${darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200 shadow-md'}`}>
+                {/* Cabecera del Bot de Reglas */}
+                <div className="p-4 border-b border-slate-800 bg-amber-500/10 rounded-t-2xl flex items-center justify-between">
+                  <div className="flex items-center space-x-3">
+                    <div className="w-3.5 h-3.5 rounded-full bg-amber-500 animate-pulse"></div>
+                    <div>
+                      <h3 className="text-sm font-bold">HardwareBot 1.0 (Reglas)</h3>
+                      <p className="text-[10px] opacity-60">Lógica condicional estricta e instantánea</p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-500 font-bold">IF-THEN estricto</span>
+                </div>
+
+                {/* Historial del Chat de Reglas */}
+                <div className="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-thin">
+                  {ruleChatHistory.map((msg, index) => (
+                    <div key={index} className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
+                      <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs ${
+                        msg.sender === 'user' 
+                          ? 'bg-indigo-600 text-white rounded-tr-none' 
+                          : 'bg-slate-800 text-slate-100 rounded-tl-none'
+                      }`}>
+                        <p className="leading-relaxed whitespace-pre-line">{msg.text}</p>
+                        <span className="text-[9px] opacity-50 block text-right mt-1">{msg.timestamp}</span>
+                      </div>
+                    </div>
+                  ))}
+                  <div ref={ruleChatEndRef} />
+                </div>
+
+                {/* Formulario de Entrada de Reglas */}
+                <form onSubmit={handleRuleSubmit} className="p-3 border-t border-slate-800 bg-slate-950/40 rounded-b-2xl">
+                  <div className="flex space-x-2">
+                    <input 
+                      type="text" 
+                      placeholder='Escribe un comando exacto (ej: "1", "2" o "inicio")...'
+                      value={ruleInput}
+                      onChange={(e) => setRuleInput(e.target.value)}
+                      className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                    />
+                    <button 
+                      type="submit" 
+                      className="bg-amber-500 hover:bg-amber-600 text-slate-950 p-2.5 rounded-xl font-bold transition-all"
+                    >
+                      <Send className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="flex justify-between items-center mt-2 px-1 text-[10px] opacity-50">
+                    <span>Intenta escribir: "quiero una gráfica" para ver cómo falla</span>
+                    <span>Modo: <strong>Numérico/Palabra clave</strong></span>
+                  </div>
+                </form>
+              </div>
+
+              {/* CHATBOT DE IA (GourmetAI-style de Hardware) */}
+              <div className={`rounded-2xl border flex flex-col h-[500px] ${darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200 shadow-md'}`}>
+                {/* Cabecera del Bot de IA */}
+                <div className="p-4 border-b border-slate-800 bg-emerald-500/10 rounded-t-2xl flex items-center justify-between">
+                  <div className="flex items-center space-x-3">
+                    <div className="w-3.5 h-3.5 rounded-full bg-emerald-500 animate-pulse"></div>
+                    <div>
+                      <h3 className="text-sm font-bold">RigMind AI (Procesamiento PLN)</h3>
+                      <p className="text-[10px] opacity-60">Entiende intenciones, palabras y semántica</p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-500 font-bold">PLN e Inferencia</span>
+                </div>
+
+                {/* Historial del Chat de IA */}
+                <div className="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-thin">
+                  {aiChatHistory.map((msg, index) => (
+                    <div key={index} className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
+                      <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs ${
+                        msg.sender === 'user' 
+                          ? 'bg-indigo-600 text-white rounded-tr-none' 
+                          : 'bg-slate-800 text-slate-100 rounded-tl-none border border-emerald-500/20'
+                      }`}>
+                        <p className="leading-relaxed whitespace-pre-line">{msg.text}</p>
+                        
+                        {/* Meta de IA para ver el procesamiento constructivo */}
+                        {msg.metadata && (
+                          <div className="mt-1.5 pt-1.5 border-t border-slate-700/50 flex items-center justify-between text-[9px] text-emerald-400 font-mono">
+                            <span>INTENT: {msg.metadata.intent}</span>
+                            <span>Confianza: {msg.metadata.confidence}%</span>
+                          </div>
+                        )}
+                        <span className="text-[9px] opacity-50 block text-right mt-1">{msg.timestamp}</span>
+                      </div>
+                    </div>
+                  ))}
+                  <div ref={aiChatEndRef} />
+                </div>
+
+                {/* Formulario de Entrada de IA */}
+                <form onSubmit={handleAiSubmit} className="p-3 border-t border-slate-800 bg-slate-950/40 rounded-b-2xl">
+                  <div className="flex space-x-2">
+                    <input 
+                      type="text" 
+                      placeholder='Escribe libremente (ej: "necesito cambiar mi tarjeta de video")'
+                      value={aiInput}
+                      onChange={(e) => setAiInput(e.target.value)}
+                      className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                    />
+                    <button 
+                      type="submit" 
+                      className="bg-emerald-500 hover:bg-emerald-600 text-slate-950 p-2.5 rounded-xl font-bold transition-all"
+                    >
+                      <Send className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="flex justify-between items-center mt-2 px-1 text-[10px] opacity-50">
+                    <span>Escribe con errores u otras palabras claves para probar el modelo</span>
+                    <span>Modo: <strong>Semántico libre</strong></span>
+                  </div>
+                </form>
+              </div>
+
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================= */}
+        {/* TAB 3: LABORATORIO SANDBOX (EXPERIMENTACIÓN ACTIVA)       */}
+        {/* ========================================================= */}
+        {activeTab === 'laboratorio' && (
+          <div className="space-y-6 animate-fadeIn">
+            {/* Explicación de los Controles */}
+            <div className="bg-indigo-950/20 border border-indigo-500/20 p-5 rounded-2xl">
+              <h2 className="text-lg font-bold flex items-center">
+                <Sliders className="w-5 h-5 mr-2 text-indigo-400" />
+                Laboratorio de Configuración de Bots de PC
+              </h2>
+              <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                ¡Aquí actúas como científico del comportamiento conversacional! Modifica las reglas de palabra clave o añade nuevos ejemplos al modelo de IA. Ajusta la <strong>Temperatura</strong> para volver al bot más "creativo" o la **Confianza** mínima para obligarlo a ser exacto. Escribe en la consola Sandbox para comprobar el comportamiento en vivo.
+              </p>
+            </div>
+
+            {/* Dos Paneles: Configuración (Izquierda) vs Chat Sandbox & Consola (Derecha) */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              
+              {/* PANEL IZQUIERDO: CONFIGURADOR DE VARIABLES */}
+              <div className="lg:col-span-7 space-y-6">
+                
+                {/* 1. Modificar Parámetros de la IA */}
+                <div className={`p-5 rounded-2xl border ${darkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-slate-200'}`}>
+                  <h3 className="text-sm font-bold text-indigo-400 mb-4 flex items-center">
+                    <Settings className="w-4 h-4 mr-1.5" />
+                    Parámetros del Motor Cognitivo de IA
+                  </h3>
+                  <div className="space-y-4">
+                    {/* Temperatura Slider */}
+                    <div>
+                      <div className="flex justify-between text-xs font-semibold mb-1">
+                        <span className="flex items-center">
+                          Temperatura: <strong className="text-emerald-400 ml-1.5">{aiTemperature}</strong>
+                        </span>
+                        <span className="opacity-60">{aiTemperature < 0.3 ? 'Técnico y Rígido' : aiTemperature < 0.7 ? 'Estándar' : 'Altamente Creativo/Fluctuante'}</span>
+                      </div>
+                      <input 
+                        type="range" 
+                        min="0" 
+                        max="1" 
+                        step="0.1" 
+                        value={aiTemperature}
+                        onChange={(e) => {
+                          setAiTemperature(parseFloat(e.target.value));
+                          setConsoleLogs(prev => [...prev, { type: 'info', text: `Temperatura de la IA actualizada a ${e.target.value}` }]);
+                        }}
+                        className="w-full accent-indigo-600"
+                      />
+                    </div>
+
+                    {/* Umbral de confianza Slider */}
+                    <div>
+                      <div className="flex justify-between text-xs font-semibold mb-1">
+                        <span className="flex items-center">
+                          Umbral de Confianza Mínimo: <strong className="text-amber-400 ml-1.5">{Math.round(confidenceThreshold * 100)}%</strong>
+                        </span>
+                        <span className="opacity-60">Filtro de precisión</span>
+                      </div>
+                      <input 
+                        type="range" 
+                        min="0.1" 
+                        max="0.9" 
+                        step="0.1" 
+                        value={confidenceThreshold}
+                        onChange={(e) => {
+                          setConfidenceThreshold(parseFloat(e.target.value));
+                          setConsoleLogs(prev => [...prev, { type: 'info', text: `Umbral de confianza configurado en ${Math.round(parseFloat(e.target.value) * 100)}%` }]);
+                        }}
+                        className="w-full accent-indigo-600"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. Administrar Reglas (Tipo 1) */}
+                <div className={`p-5 rounded-2xl border ${darkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-slate-200'}`}>
+                  <h3 className="text-sm font-bold text-amber-500 mb-4">Reglas de Decisión Rígidas (If-Then)</h3>
+                  
+                  {/* Formulario Agregar Regla */}
+                  <form onSubmit={handleAddRule} className="bg-slate-950/50 p-3.5 rounded-xl border border-slate-800 space-y-3 mb-4">
+                    <span className="text-[10px] uppercase font-bold text-indigo-400 block">Nueva Regla Estricta</span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <input 
+                        type="text" 
+                        placeholder="Palabra Clave (ej. ssd)" 
+                        value={newRuleKeyword}
+                        onChange={(e) => setNewRuleKeyword(e.target.value)}
+                        className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white"
+                      />
+                      <input 
+                        type="text" 
+                        placeholder="Respuesta Estática" 
+                        value={newRuleResponse}
+                        onChange={(e) => setNewRuleResponse(e.target.value)}
+                        className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white"
+                      />
+                    </div>
+                    <button type="submit" className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-1.5 rounded-lg text-xs flex items-center justify-center">
+                      <Plus className="w-3.5 h-3.5 mr-1" />
+                      Agregar Regla al Motor
+                    </button>
+                  </form>
+
+                  {/* Tabla/Listado de reglas vigentes */}
+                  <div className="max-h-48 overflow-y-auto space-y-2 text-xs">
+                    {rules.map((rule) => (
+                      <div key={rule.id} className="flex justify-between items-center p-2.5 rounded-lg bg-slate-800/40 border border-slate-700/50">
+                        <div>
+                          <span className="font-mono bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded text-[10px] mr-2">IF: "{rule.keyword}"</span>
+                          <span className="opacity-80">THEN: "{rule.response.substring(0, 45)}..."</span>
+                        </div>
+                        <button onClick={() => handleDeleteRule(rule.id)} className="text-red-400 hover:text-red-300 p-1">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 3. Administrar Intenciones (Tipo 2 IA) */}
+                <div className={`p-5 rounded-2xl border ${darkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-slate-200'}`}>
+                  <h3 className="text-sm font-bold text-emerald-400 mb-4">Intenciones del Modelo de IA (PLN)</h3>
+                  
+                  {/* Formulario Agregar Intención */}
+                  <form onSubmit={handleAddIntent} className="bg-slate-950/50 p-3.5 rounded-xl border border-slate-800 space-y-3 mb-4">
+                    <span className="text-[10px] uppercase font-bold text-indigo-400 block">Entrenar Nueva Intención Semántica</span>
+                    <div className="grid grid-cols-1 gap-3">
+                      <input 
+                        type="text" 
+                        placeholder="Nombre de Intención (ej. REFRIGERACION_LIQUIDA)" 
+                        value={newIntentName}
+                        onChange={(e) => setNewIntentName(e.target.value)}
+                        className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white"
+                      />
+                      <input 
+                        type="text" 
+                        placeholder="Ejemplos de entrenamiento (separados por coma: calor procesador, enfriar cpu, agua pc)" 
+                        value={newIntentExamples}
+                        onChange={(e) => setNewIntentExamples(e.target.value)}
+                        className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white"
+                      />
+                      <textarea 
+                        placeholder="Respuesta dinámica del Bot" 
+                        value={newIntentResponse}
+                        onChange={(e) => setNewIntentResponse(e.target.value)}
+                        rows="2"
+                        className="bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-white resize-none"
+                      />
+                    </div>
+                    <button type="submit" className="w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-1.5 rounded-lg text-xs flex items-center justify-center">
+                      <Plus className="w-3.5 h-3.5 mr-1" />
+                      Entrenar Modelo con Intención
+                    </button>
+                  </form>
+
+                  {/* Listado de intenciones */}
+                  <div className="max-h-48 overflow-y-auto space-y-2 text-xs">
+                    {intents.map((intent) => (
+                      <div key={intent.id} className="p-2.5 rounded-lg bg-slate-800/40 border border-slate-700/50 space-y-2">
+                        <div className="flex justify-between items-center">
+                          <span className="font-mono bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded text-[10px] font-bold">INTENT: {intent.name}</span>
+                          <button onClick={() => handleDeleteIntent(intent.id)} className="text-red-400 hover:text-red-300 p-1">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <div className="text-[11px] opacity-70">
+                          <strong>Ejemplos:</strong> {intent.examples.join(', ')}
+                        </div>
+                        <div className="text-[11px] text-indigo-300 italic">
+                          <strong>Respuesta:</strong> "{intent.response}"
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+              </div>
+
+              {/* PANEL DERECHO: CHAT DE PRUEBAS & CONSOLA EN TIEMPO REAL */}
+              <div className="lg:col-span-5 space-y-6">
+                
+                {/* Sandbox Chat */}
+                <div className={`rounded-2xl border flex flex-col h-[380px] ${darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200 shadow-md'}`}>
+                  <div className="p-3 border-b border-slate-800 bg-slate-900 flex items-center justify-between">
+                    <span className="text-xs font-bold flex items-center">
+                      <Terminal className="w-3.5 h-3.5 text-indigo-400 mr-2" />
+                      Sandbox de Interacción
+                    </span>
+                    <button 
+                      onClick={() => setSandboxChatHistory([])}
+                      className="text-[10px] opacity-60 hover:opacity-100"
+                    >
+                      Limpiar Chat
+                    </button>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-3 space-y-3 scrollbar-thin">
+                    {sandboxChatHistory.map((msg, index) => (
+                      <div key={index} className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
+                        <div className={`max-w-[90%] rounded-xl px-3.5 py-2 text-xs ${
+                          msg.sender === 'user' 
+                            ? 'bg-indigo-600 text-white rounded-tr-none' 
+                            : 'bg-slate-800 text-slate-100 rounded-tl-none border border-indigo-500/15'
+                        }`}>
+                          <p className="leading-relaxed whitespace-pre-line font-medium">{msg.text}</p>
+                          <span className="text-[8px] opacity-40 block text-right mt-1">{msg.timestamp}</span>
+                        </div>
+                      </div>
+                    ))}
+                    <div ref={sandboxChatEndRef} />
+                  </div>
+
+                  <form onSubmit={handleSandboxSubmit} className="p-2 border-t border-slate-800 bg-slate-950/40">
+                    <div className="flex space-x-2">
+                      <input 
+                        type="text" 
+                        placeholder="Prueba tus configuraciones en vivo..."
+                        value={sandboxInput}
+                        onChange={(e) => setSandboxInput(e.target.value)}
+                        className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500"
+                      />
+                      <button type="submit" className="bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold">
+                        Probar
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                {/* Consola del Laboratorio */}
+                <div className="bg-slate-950 border border-slate-800 rounded-2xl h-[280px] flex flex-col overflow-hidden">
+                  <div className="p-3 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between">
+                    <span className="text-xs font-mono font-bold text-emerald-400 flex items-center">
+                      <Terminal className="w-3.5 h-3.5 mr-2 animate-pulse" />
+                      Consola de Eventos del Motor
+                    </span>
+                    <button 
+                      onClick={() => setConsoleLogs([{ type: 'info', text: 'Consola restablecida.' }])}
+                      className="text-[10px] text-slate-400 hover:text-white"
+                    >
+                      Limpiar
+                    </button>
+                  </div>
+                  <div className="flex-1 p-3 overflow-y-auto font-mono text-[10px] space-y-1.5 text-slate-300">
+                    {consoleLogs.map((log, index) => (
+                      <div key={index} className="leading-relaxed">
+                        {log.type === 'input' && <span className="text-indigo-400">⚡ [INPUT] {log.text}</span>}
+                        {log.type === 'rules' && <span className="text-amber-400">⚙️ [RULES_ENGINE] {log.text}</span>}
+                        {log.type === 'ai' && <span className="text-emerald-400">🤖 [AI_ENGINE] {log.text}</span>}
+                        {log.type === 'success' && <span className="text-emerald-500 font-bold">✅ [OK] {log.text}</span>}
+                        {log.type === 'warning' && <span className="text-rose-400">⚠️ [WARN] {log.text}</span>}
+                        {log.type === 'info' && <span className="text-blue-400">ℹ️ [SYSTEM] {log.text}</span>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+              </div>
+
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================= */}
+        {/* TAB 4: CREADOR GUIADO (SCAFFOLDING CONSTRUCTIVISTA)        */}
+        {/* ========================================================= */}
+        {activeTab === 'creador' && (
+          <div className="max-w-4xl mx-auto space-y-6 animate-fadeIn">
+            {/* Cabecera del Creador */}
+            <div className="bg-gradient-to-r from-violet-900/30 to-slate-900 border border-violet-500/20 p-6 rounded-3xl">
+              <span className="text-[10px] bg-violet-500/20 text-violet-300 px-3 py-1 rounded-full uppercase font-bold tracking-wider">Metodología Paso a Paso</span>
+              <h2 className="text-2xl font-extrabold mt-3 text-white">Asistente de Desarrollo de Chatbots</h2>
+              <p className="text-xs text-slate-300 mt-1">Estructura un chatbot de componentes de hardware u otra especialidad bajo la lógica constructivista.</p>
+            </div>
+
+            {/* Barra de Progreso */}
+            <div className="flex items-center justify-between px-2 text-xs font-bold text-slate-400">
+              <span className={wizardStep >= 1 ? 'text-indigo-400' : ''}>1. Propósito</span>
+              <span className={wizardStep >= 2 ? 'text-indigo-400' : ''}>2. Arquitectura</span>
+              <span className={wizardStep >= 3 ? 'text-indigo-400' : ''}>3. Plataforma</span>
+              <span className={wizardStep >= 4 ? 'text-indigo-400' : ''}>4. Ingesta</span>
+              <span className={wizardStep >= 5 ? 'text-indigo-400' : ''}>5. Despliegue</span>
+            </div>
+            <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
+              <div 
+                className="h-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all duration-300"
+                style={{ width: `${(wizardStep / 5) * 100}%` }}
+              ></div>
+            </div>
+
+            {/* CUERPO DEL WIZARD SEGÚN PASO */}
+            <div className={`p-6 rounded-2xl border ${darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200 shadow-md'}`}>
+              
+              {/* PASO 1: Definición de Propósito */}
+              {wizardStep === 1 && (
+                <div className="space-y-4">
+                  <h3 className="text-lg font-bold text-white">Fase 1: Definir Propósito y Alcance</h3>
+                  <p className="text-xs opacity-70">¿Qué resolverá tu chatbot en el área de informática o hardware de PC?</p>
+                  
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">Nombre Comercial del Bot:</label>
+                      <input 
+                        type="text" 
+                        value={customBotConfig.nombre}
+                        onChange={(e) => setCustomBotConfig({...customBotConfig, nombre: e.target.value})}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-xs text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">Objetivo del Sistema:</label>
+                      <input 
+                        type="text" 
+                        value={customBotConfig.proposito}
+                        onChange={(e) => setCustomBotConfig({...customBotConfig, proposito: e.target.value})}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-xs text-white"
+                        placeholder="Ej. Asistir en selección de fuentes de poder para gráficas de alto consumo"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* PASO 2: Conversational Architecture */}
+              {wizardStep === 2 && (
+                <div className="space-y-4">
+                  <h3 className="text-lg font-bold text-white">Fase 2: Arquitectura Conversacional</h3>
+                  <p className="text-xs opacity-70">Elige la tecnología de procesamiento del lenguaje que gobernará tu bot.</p>
+                  
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                    <button 
+                      onClick={() => setCustomBotConfig({...customBotConfig, tecnologia: 'reglas'})}
+                      className={`p-4 rounded-xl border text-left flex flex-col justify-between transition-all ${customBotConfig.tecnologia === 'reglas' ? 'border-amber-500 bg-amber-500/10' : 'border-slate-700 bg-slate-950'}`}
+                    >
+                      <span className="font-bold text-xs text-amber-500">Reglas Estrictas (If-Then)</span>
+                      <span className="text-[11px] opacity-60 mt-1">Estructurado, menú con opciones, ideal para FAQs fijas.</span>
+                    </button>
+                    <button 
+                      onClick={() => setCustomBotConfig({...customBotConfig, tecnologia: 'ia'})}
+                      className={`p-4 rounded-xl border text-left flex flex-col justify-between transition-all ${customBotConfig.tecnologia === 'ia' ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-700 bg-slate-950'}`}
+                    >
+                      <span className="font-bold text-xs text-emerald-500">Motor de IA (PLN)</span>
+                      <span className="text-[11px] opacity-60 mt-1">Inteligente, lenguaje libre, necesita frases de entrenamiento.</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* PASO 3: Plataforma */}
+              {wizardStep === 3 && (
+                <div className="space-y-4">
+                  <h3 className="text-lg font-bold text-white">Fase 3: Selección de Plataforma</h3>
+                  <p className="text-xs opacity-70">Elige dónde desplegarás la lógica de hardware de tu bot de acuerdo a la arquitectura seleccionada.</p>
+                  
+                  <div className="space-y-3">
+                    <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
+                      <h4 className="text-xs font-bold text-indigo-400">Opción Recomendada: Google Dialogflow o ManyChat</h4>
+                      <p className="text-[11px] opacity-70 mt-1">Al usar un chatbot de tipo {customBotConfig.tecnologia === 'ia' ? 'Inteligencia Artificial' : 'Reglas'}, te recomendamos plataformas modernas SaaS que admiten endpoints y Webhooks de consulta en tiempo real.</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* PASO 4: Ingesta de Conocimiento */}
+              {wizardStep === 4 && (
+                <div className="space-y-4">
+                  <h3 className="text-lg font-bold text-white">Fase 4: Desarrollo e Ingesta de Datos</h3>
+                  <p className="text-xs opacity-70">Configura la primera base de conocimiento que tendrá el bot al iniciar operaciones.</p>
+                  
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">Cargar primera regla o intención de prueba:</label>
+                      <textarea 
+                        rows="3"
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-xs text-white resize-none"
+                        placeholder={customBotConfig.tecnologia === 'ia' 
+                          ? 'Ejemplo: INTENT "COMPATIBILIDAD" -> "Revisa que tu placa LGA1700 acepte procesadores Intel de 14 gen con un update de BIOS"'
+                          : 'Ejemplo: "Si escribe 1 -> Responder con stock de gabinetes de PC"'}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* PASO 5: Despliegue & Código */}
+              {wizardStep === 5 && (
+                <div className="space-y-4">
+                  <h3 className="text-lg font-bold text-white">Fase 5: Estructura de Despliegue (JSON Schema)</h3>
+                  <p className="text-xs opacity-70">¡Felicidades! Se ha generado la plantilla de despliegue semántico de tu bot interactivo.</p>
+                  
+                  <pre className="bg-slate-950 p-4 rounded-xl text-[10px] font-mono overflow-x-auto text-emerald-400 border border-slate-800">
+                    {JSON.stringify({
+                      botName: customBotConfig.nombre,
+                      purpose: customBotConfig.proposito,
+                      engineType: customBotConfig.tecnologia,
+                      configuration: {
+                        temperature: customBotConfig.temp,
+                        activeRules: customBotConfig.reglas,
+                        activeIntents: customBotConfig.intents
+                      }
+                    }, null, 2)}
+                  </pre>
+                </div>
+              )}
+
+              {/* Botonera de Navegación del Wizard */}
+              <div className="flex justify-between items-center mt-6 pt-4 border-t border-slate-800">
+                <button 
+                  disabled={wizardStep === 1}
+                  onClick={() => setWizardStep(prev => prev - 1)}
+                  className="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs px-4 py-2 rounded-lg font-semibold disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  Atrás
+                </button>
+                
+                {wizardStep < 5 ? (
+                  <button 
+                    onClick={() => setWizardStep(prev => prev + 1)}
+                    className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-4 py-2 rounded-lg font-semibold"
+                  >
+                    Siguiente
+                  </button>
+                ) : (
+                  <button 
+                    onClick={() => {
+                      setWizardStep(1);
+                      showToast('¡Asistente completado y guardado!');
+                      setActiveTab('laboratorio');
+                    }}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-4 py-2 rounded-lg font-semibold"
+                  >
+                    Finalizar y Probar en Sandbox
+                  </button>
+                )}
+              </div>
+
+            </div>
+          </div>
+        )}
+
+      </main>
+
+      {/* --- FOOTER --- */}
+      <footer className="border-t border-slate-800 py-6 mt-12 bg-slate-950/40 text-center text-xs opacity-50">
+        <p>© 2026 ChatBot Lab. Prototipo Educativo Constructivista de PC Hardware.</p>
+      </footer>
+
+    </div>
+  );
+}
